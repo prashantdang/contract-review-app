@@ -1,5 +1,8 @@
-// Copy this file to config.js and put your own n8n webhook address in it.
-// config.js is listed in .gitignore, so your real address never goes to GitHub.
+// Copy this file to config.js and put your own n8n webhook addresses in it.
+// config.js is listed in .gitignore, so your real addresses never go to GitHub.
 window.APP_CONFIG = {
-  WEBHOOK_URL: "https://YOUR-N8N-INSTANCE/webhook/YOUR-WEBHOOK-ID",
+  // Receives the PDF once, right after upload, and indexes it.
+  INGEST_WEBHOOK_URL: "https://YOUR-N8N-INSTANCE/webhook/YOUR-INGESTION-WEBHOOK-ID",
+  // Receives each chat message and answers from the indexed contract.
+  CHAT_WEBHOOK_URL: "https://YOUR-N8N-INSTANCE/webhook/YOUR-CHAT-WEBHOOK-ID",
 };

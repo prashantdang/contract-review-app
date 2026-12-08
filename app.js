@@ -1,14 +1,22 @@
 (function () {
   "use strict";
 
-  // n8n webhook that answers questions about the uploaded contract.
-  // It receives multipart/form-data with two fields:
-  //   file    – the uploaded PDF
+  // Two n8n webhooks. Their addresses live in config.js, which is kept out of Git
+  // (see config.example.js).
+  //
+  // Ingestion: called once per upload with multipart/form-data field
+  //   data – the uploaded PDF (binary)
+  // It indexes the contract into a single shared vector store, replacing whatever
+  // was there, so only one contract is loaded at a time.
+  //
+  // Chat: called once per message with multipart/form-data field
   //   message – the user's question
   // and returns { "response": string, "citation": string[], "reasoning": string }.
-  // The address lives in config.js, which is kept out of Git (see config.example.js).
-  const WEBHOOK_URL = (window.APP_CONFIG && window.APP_CONFIG.WEBHOOK_URL) || "";
+  const config = window.APP_CONFIG || {};
+  const INGEST_WEBHOOK_URL = config.INGEST_WEBHOOK_URL || "";
+  const CHAT_WEBHOOK_URL = config.CHAT_WEBHOOK_URL || "";
   const REQUEST_TIMEOUT_MS = 120000;
+  const INGEST_TIMEOUT_MS = 300000; // indexing a long contract can take a while
 
   // ---------- Contract upload & preview ----------
   const dropZone = document.getElementById("dropZone");
@@ -22,7 +30,10 @@
   const uploadError = document.getElementById("uploadError");
 
   let currentUrl = null;
-  let currentFile = null;
+  // "none" (no contract) | "indexing" | "ready" | "failed"
+  let ingestState = "none";
+  // Bumped on every upload so a slow, older ingestion can't overwrite a newer one.
+  let uploadId = 0;
 
   function formatSize(bytes) {
     if (bytes < 1024) return bytes + " B";
@@ -50,17 +61,51 @@
 
     if (currentUrl) URL.revokeObjectURL(currentUrl);
     currentUrl = URL.createObjectURL(file);
-    currentFile = file;
 
     // The browser's built-in PDF viewer renders the file and scrolls on its own.
     pdfFrame.src = currentUrl + "#navpanes=0&view=FitH";
     fileName.textContent = file.name;
     fileName.title = file.name;
-    fileDetail.textContent = formatSize(file.size) + " · Uploaded just now";
 
     dropZone.hidden = true;
     viewer.hidden = false;
     replaceBtn.hidden = false;
+
+    ingestFile(file);
+  }
+
+  function setFileStatus(text, kind) {
+    fileDetail.textContent = text;
+    fileDetail.classList.toggle("is-pending", kind === "pending");
+    fileDetail.classList.toggle("is-error", kind === "error");
+  }
+
+  // Send the PDF to the ingestion webhook. Chat stays disabled until this succeeds.
+  async function ingestFile(file) {
+    const id = ++uploadId;
+    const size = formatSize(file.size);
+
+    ingestState = "indexing";
+    setFileStatus(size + " · Indexing contract…", "pending");
+    updateSendState();
+
+    try {
+      if (!INGEST_WEBHOOK_URL) {
+        throw new Error(
+          "Indexing isn't set up yet. Copy config.example.js to config.js and add your webhook addresses."
+        );
+      }
+      const form = new FormData();
+      form.append("data", file, file.name);
+      await postToWebhook(INGEST_WEBHOOK_URL, form, INGEST_TIMEOUT_MS, "indexing service");
+      if (id !== uploadId) return; // a newer upload has taken over
+      ingestState = "ready";
+      setFileStatus(size + " · Ready for questions", "ready");
+    } catch (err) {
+      if (id !== uploadId) return;
+      ingestState = "failed";
+      setFileStatus("Couldn't index this contract. " + err.message + " Upload it again to retry.", "error");
+    }
     updateSendState();
   }
 
@@ -187,40 +232,47 @@
     return { response: data.response.trim(), citation, reasoning };
   }
 
-  async function askWebhook(file, message) {
-    if (!WEBHOOK_URL) {
-      throw new Error(
-        "The assistant isn't set up yet. Copy config.example.js to config.js and add your webhook address."
-      );
-    }
-
-    const form = new FormData();
-    form.append("file", file, file.name);
-    form.append("message", message);
-
+  // POST form data to a webhook and return the response, turning network,
+  // timeout and HTTP failures into readable messages. `name` is how the
+  // service is described in those messages.
+  async function postToWebhook(url, form, timeoutMs, name) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     let res;
     try {
-      res = await fetch(WEBHOOK_URL, { method: "POST", body: form, signal: controller.signal });
+      res = await fetch(url, { method: "POST", body: form, signal: controller.signal });
     } catch (err) {
       if (err.name === "AbortError") {
         throw new Error("The request took too long and was cancelled. Please try again.");
       }
-      throw new Error("Couldn't reach the contract assistant. Check your connection and try again.");
+      throw new Error("Couldn't reach the " + name + ". Check your connection and try again.");
     } finally {
       clearTimeout(timer);
     }
 
     if (!res.ok) {
-      if (res.status === 404 && WEBHOOK_URL.includes("/webhook-test/")) {
+      if (res.status === 404 && url.includes("/webhook-test/")) {
         throw new Error(
-          "The assistant isn't listening right now (404). In n8n, click “Listen for test event” on the workflow, or switch to the production webhook URL."
+          "The " + name + " isn't listening right now (404). In n8n, click “Listen for test event” on the workflow, or switch to the production webhook URL."
         );
       }
-      throw new Error("The contract assistant returned an error (" + res.status + "). Please try again.");
+      throw new Error("The " + name + " returned an error (" + res.status + "). Please try again.");
     }
+    return res;
+  }
+
+  async function askWebhook(message) {
+    if (!CHAT_WEBHOOK_URL) {
+      throw new Error(
+        "The assistant isn't set up yet. Copy config.example.js to config.js and add your webhook addresses."
+      );
+    }
+
+    const form = new FormData();
+    form.append("message", message);
+
+    const res = await postToWebhook(CHAT_WEBHOOK_URL, form, REQUEST_TIMEOUT_MS, "contract assistant");
 
     let data;
     try {
@@ -231,13 +283,20 @@
     return normalizeAnswer(data);
   }
 
+  const HINTS = {
+    none: "Upload a contract to start asking questions",
+    indexing: "Indexing contract… you can ask questions once it's ready",
+    failed: "Indexing failed. Upload the contract again to retry",
+    ready: "Enter to send · Shift + Enter for a new line",
+  };
+
   function updateSendState() {
+    const ready = ingestState === "ready";
     const hasText = chatInput.value.trim() !== "";
-    sendBtn.disabled = waiting || !currentFile || !hasText;
-    chips.forEach((chip) => (chip.disabled = waiting || !currentFile));
-    hint.textContent = currentFile
-      ? "Enter to send · Shift + Enter for a new line"
-      : "Upload a contract to start asking questions";
+    chatInput.disabled = !ready;
+    sendBtn.disabled = waiting || !ready || !hasText;
+    chips.forEach((chip) => (chip.disabled = waiting || !ready));
+    hint.textContent = HINTS[ingestState];
   }
 
   function autoResize() {
@@ -248,7 +307,7 @@
   async function send(text) {
     text = text.trim();
     if (!text || waiting) return;
-    if (!currentFile) {
+    if (ingestState !== "ready") {
       updateSendState();
       return;
     }
@@ -262,7 +321,7 @@
     const bubble = addTypingIndicator();
 
     try {
-      const answer = await askWebhook(currentFile, text);
+      const answer = await askWebhook(text);
       renderAnswer(bubble, answer);
     } catch (err) {
       renderError(bubble, err.message);

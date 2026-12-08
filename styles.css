@@ -195,6 +195,30 @@ svg {
   text-overflow: ellipsis;
 }
 
+/* Indexing status under the file name */
+.file-detail.is-pending { color: var(--orange-700); font-weight: 500; }
+
+.file-detail.is-pending::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  border: 2px solid var(--orange-200);
+  border-top-color: var(--orange-600);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+.file-detail.is-error {
+  color: var(--error);
+  font-weight: 500;
+  white-space: normal; /* let the full error message wrap */
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
 .contract-body {
   flex: 1;
   min-height: 0;
@@ -410,6 +434,7 @@ svg {
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .chat-form textarea::placeholder { color: #7a859b; }
+.chat-form textarea:disabled { background: var(--surface-sunken); cursor: not-allowed; }
 .chat-form textarea:focus {
   outline: none;
   border-color: var(--orange-600);
