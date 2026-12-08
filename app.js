@@ -190,25 +190,111 @@
     return bubble;
   }
 
+  // ---------- Sources and reasoning (presentation only; parsing is unchanged) ----------
+  const CHEVRON_SVG =
+    '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+  let sourceCount = 0; // unique ids for aria-controls
+
+  // Read a page number only if the citation text states one ("Page 4", "p. 4", "pg 4").
+  function pageFromCitation(text) {
+    const m = text.match(/\b(?:pages?|pg\.?|p\.)\s*(\d{1,4})\b/i);
+    return m ? Number(m[1]) : null;
+  }
+
+  // Use the text before the first ": " or " — " as a short row title,
+  // e.g. "Interest schedule and accrual: Section 2.2.1 …" → "Interest schedule and accrual".
+  // Without a separator the whole citation is the title (CSS truncates it).
+  function titleFromCitation(text) {
+    const m = text.match(/^(.{3,140}?)(?::\s|\s[—–]\s)/);
+    const title = m ? m[1] : text;
+    return title.replace(/\s*\((?:pages?|pg\.?|p\.)\s*\d{1,4}\)/i, "").trim() || text;
+  }
+
+  // Move the PDF viewer to a page through the viewer's own #page= parameter.
+  // Changing only the #fragment doesn't make the built-in viewer jump, so the
+  // frame is blanked first and then reopened at that page.
+  // Only offered while the contract the answer came from is still loaded.
+  function goToPage(page) {
+    const target = currentUrl + "#page=" + page + "&navpanes=0&view=FitH";
+    pdfFrame.src = "about:blank";
+    requestAnimationFrame(() => { pdfFrame.src = target; });
+  }
+
+  function chevron() {
+    const span = el("span", "source-chevron");
+    span.setAttribute("aria-hidden", "true");
+    span.innerHTML = CHEVRON_SVG; // static markup, no server text
+    return span;
+  }
+
+  function renderSource(text, index, expanded, answerUploadId) {
+    const item = el("li", "source");
+    const page = pageFromCitation(text);
+    const bodyId = "source-body-" + ++sourceCount;
+
+    const toggle = el("button", "source-row");
+    toggle.type = "button";
+    toggle.setAttribute("aria-expanded", String(expanded));
+    toggle.setAttribute("aria-controls", bodyId);
+    toggle.title = text;
+    toggle.appendChild(el("span", "source-index", String(index + 1)));
+    toggle.appendChild(el("span", "source-title", titleFromCitation(text)));
+    if (page) toggle.appendChild(el("span", "page-badge", "p. " + page));
+    toggle.appendChild(chevron());
+
+    const body = el("div", "source-body");
+    body.id = bodyId;
+    body.hidden = !expanded;
+    body.appendChild(el("p", "source-excerpt", text));
+
+    if (page) {
+      const go = el("button", "btn btn-secondary btn-sm", "Go to page " + page);
+      go.type = "button";
+      go.addEventListener("click", () => {
+        if (answerUploadId !== uploadId) {
+          go.disabled = true;
+          go.textContent = "Contract was replaced";
+          return;
+        }
+        goToPage(page);
+      });
+      body.appendChild(go);
+    }
+
+    toggle.addEventListener("click", () => {
+      const open = toggle.getAttribute("aria-expanded") !== "true";
+      toggle.setAttribute("aria-expanded", String(open));
+      body.hidden = !open;
+    });
+
+    item.appendChild(toggle);
+    item.appendChild(body);
+    return item;
+  }
+
   // Fill an assistant bubble with the webhook's answer, sources and reasoning.
   function renderAnswer(bubble, answer) {
     bubble.textContent = "";
+    bubble.classList.add("bubble-answer");
     bubble.appendChild(el("p", "answer", answer.response));
 
     if (answer.citation.length) {
       const block = el("div", "sources");
-      block.appendChild(el("p", "meta-label", answer.citation.length === 1 ? "Source" : "Sources"));
-      const list = el("ol", "citations");
-      answer.citation.forEach((c) => list.appendChild(el("li", "citation", c)));
+      block.appendChild(el("p", "meta-label", "Sources (" + answer.citation.length + ")"));
+      const list = el("ol", "source-list");
+      // The first source starts open; the rest stay compact until clicked.
+      answer.citation.forEach((c, i) => list.appendChild(renderSource(c, i, i === 0, uploadId)));
       block.appendChild(list);
       bubble.appendChild(block);
     }
 
     if (answer.reasoning) {
-      const block = el("div", "reasoning");
-      block.appendChild(el("p", "meta-label", "Why"));
-      block.appendChild(el("p", "reasoning-text", answer.reasoning));
-      bubble.appendChild(block);
+      const details = el("details", "reasoning");
+      const summary = el("summary", "reasoning-toggle", "Model reasoning");
+      summary.appendChild(chevron());
+      details.appendChild(summary);
+      details.appendChild(el("p", "reasoning-text", answer.reasoning));
+      bubble.appendChild(details);
     }
   }
 

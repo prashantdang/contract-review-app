@@ -468,47 +468,137 @@ svg {
   text-transform: uppercase;
 }
 
-.citations {
+/* An answer with sources uses the full column so source rows have room */
+.msg-ai:has(.bubble-answer) { width: 100%; max-width: 100%; }
+.msg-ai .bubble-answer { flex: 1; }
+
+/* Sources: compact, expandable rows */
+.source-list {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
-  counter-reset: cite;
 }
 
-.citation {
-  position: relative;
-  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-8);
-  background: var(--accent-subtle);
-  border: 1px solid var(--accent-border);
+.source {
+  overflow: hidden;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-card);
-  color: var(--text-primary);
-  font: 400 13px/20px var(--font-sans);
-  counter-increment: cite;
+  white-space: normal;
 }
 
-.citation::before {
-  content: counter(cite);
-  position: absolute;
-  top: var(--space-2);
-  left: var(--space-2);
+.source-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 40px;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: 400 14px/22px var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease-out;
+}
+
+.source-row:hover { background: var(--bg-sunken); }
+.source-row:focus-visible { outline-offset: -2px; }
+
+/* The numbered chip is the signature accent: orange marks citations only */
+.source-index {
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  flex-shrink: 0;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 var(--space-1);
   border-radius: var(--radius-badge);
-  background: var(--accent-strong);
-  color: var(--text-inverse);
-  font: 600 11px/16px var(--font-sans);
+  background: var(--accent-subtle);
+  color: var(--accent-strong);
+  font: 600 13px/20px var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
 
-.reasoning-text {
+.source-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.page-badge {
+  flex-shrink: 0;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-badge);
+  background: var(--bg-sunken);
+  color: var(--text-secondary);
+  font: 500 12px/18px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.source-chevron {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  transition: transform var(--dur-popover) ease-out;
+}
+
+.source-row[aria-expanded="true"] .source-chevron { transform: rotate(180deg); }
+
+.source-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: 0 var(--space-3) var(--space-3) var(--space-12);
+}
+
+.source-body[hidden] { display: none; }
+
+.source-excerpt {
   margin: 0;
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--accent-border);
+  color: var(--text-primary);
+  font: 400 13px/20px var(--font-sans);
+  white-space: pre-wrap;
+}
+
+.btn-sm { height: 32px; padding: 0 var(--space-3); }
+
+/* Reasoning: collapsed disclosure, subordinate to the answer */
+.reasoning { white-space: normal; }
+
+.reasoning-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-secondary);
+  font: 500 13px/20px var(--font-sans);
+  list-style: none;
+  cursor: pointer;
+  border-radius: var(--radius-badge);
+}
+
+.reasoning-toggle::-webkit-details-marker { display: none; }
+.reasoning-toggle:hover { color: var(--text-primary); }
+.reasoning[open] .reasoning-toggle .source-chevron { transform: rotate(180deg); }
+
+.reasoning-text {
+  max-height: 240px;
+  margin: var(--space-2) 0 0;
+  overflow-y: auto;
   color: var(--text-secondary);
   font: 400 13px/20px var(--font-sans);
+  white-space: pre-wrap;
 }
 
 /* Typing indicator */
